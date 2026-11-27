@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Village Brain</title>
+<style>
+  :root { --bg:#0f1216; --card:#181d24; --line:#2a313b; --text:#e6e9ee; --muted:#8b95a3;
+          --ok:#4cc38a; --bad:#e5615b; --accent:#6aa8ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui,sans-serif; }
+  header { padding:16px 24px; border-bottom:1px solid var(--line); display:flex; gap:24px; align-items:baseline; flex-wrap:wrap; }
+  h1 { font-size:20px; margin:0; }
+  .muted { color:var(--muted); }
+  main { padding:20px 24px; display:grid; gap:20px; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  .card h2 { margin:0 0 2px; font-size:18px; }
+  .model { font-family:ui-monospace,monospace; font-size:12px; color:var(--accent); }
+  .task { font-size:16px; margin:12px 0 4px; font-weight:600; }
+  .thought { color:var(--muted); font-style:italic; margin:6px 0; }
+  .crit { color:var(--bad); font-size:13px; }
+  .chips span { display:inline-block; background:#232a33; border-radius:6px; padding:2px 7px; margin:2px; font-size:12px; font-family:ui-monospace,monospace; }
+  .stats { display:flex; gap:16px; margin-top:10px; font-size:13px; }
+  .wide { grid-column:1/-1; }
+  .ev { display:grid; grid-template-columns:70px 60px 80px 1fr; gap:8px; padding:4px 0; border-bottom:1px solid var(--line); font-size:13px; }
+  .k-success { color:var(--ok); } .k-fail,.k-error { color:var(--bad); } .k-skill { color:#e7b84b; } .k-plan { color:var(--accent); }
+  @media (max-width:600px){ main{padding:16px;} .ev{grid-template-columns:60px 1fr;} .ev .bot,.ev .kind{display:none;} }
+</style>
+</head>
+<body>
+<header>
+  <h1>AI Village: live brain</h1>
+  <span class="muted" id="meta">connecting…</span>
+</header>
+<main>
+  <div id="bots" style="display:contents"></div>
+  <section class="card wide"><h2>Skill library <span class="muted" id="nskills"></span></h2><div class="chips" id="skills"></div></section>
+  <section class="card wide"><h2>Event log</h2><div id="events"></div></section>
+</main>
+<script>
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+async function refresh() {
+  try {
+    const s = await (await fetch('/status')).json();
+    document.getElementById('meta').textContent =
+      `uptime ${Math.floor(s.uptime/60)}m · LLM calls ${s.llm.calls} · errors ${s.llm.errors} · tokens ${s.llm.tokens}`;
+    const bots = document.getElementById('bots'); bots.replaceChildren();
+    for (const b of s.bots) {
+      const c = el('section', 'card');
+      c.append(el('h2', null, b.name), el('div', 'model', b.model), el('div', 'task', '▶ ' + b.task + (b.attempt ? `  (retry ${b.attempt})` : '')));
+      if (b.thought) c.append(el('div', 'thought', b.thought));
+      if (b.critique) c.append(el('div', 'crit', 'Last critique: ' + b.critique));
+      const plan = el('div', 'chips'); b.plan.forEach(p => plan.append(el('span', null, p))); c.append(plan);
+      const st = el('div', 'stats');
+      st.append(el('span', 'k-success', `✔ ${b.n_completed} done`), el('span', 'k-fail', `✖ ${b.n_failed} given up`));
+      c.append(st);
+      if (b.completed.length) c.append(el('div', 'muted', 'Recent: ' + b.completed.slice(-5).join(' → ')));
+      bots.append(c);
+    }
+    document.getElementById('nskills').textContent = `(${s.skills.length})`;
+    const sk = document.getElementById('skills'); sk.replaceChildren();
+    s.skills.forEach(k => sk.append(el('span', null, `${k.name} · ${k.author} · used ${k.uses}`)));
+    const ev = document.getElementById('events'); ev.replaceChildren();
+    for (const e of s.events) {
+      const row = el('div', 'ev');
+      row.append(el('span', 'muted', new Date(e.t*1000).toLocaleTimeString()), el('span', 'bot', e.bot),
+                 el('span', 'kind k-' + e.kind, e.kind), el('span', null, e.text));
+      ev.append(row);
+    }
+  } catch (err) { document.getElementById('meta').textContent = 'brain offline'; }
+}
+refresh(); setInterval(refresh, 3000);
+</script>
+</body>
+</html>
