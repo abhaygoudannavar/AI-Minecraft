@@ -1,0 +1,11 @@
+# URL of the Python AI brain (ai_brain/run.sh)
+aicraft.brain_url (Brain URL) string http://127.0.0.1:8100
+
+# Keep it daytime, nice for demos
+aicraft.always_day (Always day) bool true
+
+# How far (nodes) AI players may wander from the nearest human before being brought back
+aicraft.leash (AI player leash distance) int 64
+
+# AI players rest while no human is connected (saves free-tier LLM quota)
+aicraft.idle_when_empty (Rest when nobody is online) bool true
