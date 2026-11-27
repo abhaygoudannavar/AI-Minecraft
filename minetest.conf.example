@@ -1,0 +1,11 @@
+# Lines the AI village needs in ~/.minetest/minetest.conf
+secure.http_mods = aicraft
+max_forceloaded_blocks = 64
+aicraft.brain_url = http://127.0.0.1:8100
+# Server admin (gets all privileges when joining the dedicated server)
+name = YourName
+default_privs = interact, shout, fly, fast, home, teleport
+# Optional
+# aicraft.always_day = true
+# aicraft.idle_when_empty = true
+# aicraft.leash = 64

@@ -1,0 +1,7 @@
+# AI brain: secrets, runtime state, logs
+ai_brain/.env
+ai_brain/venv/
+ai_brain/data/
+*.log
+__pycache__/
+*.pyc
