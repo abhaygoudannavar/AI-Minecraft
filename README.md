@@ -2,7 +2,7 @@
   <img src="assets/logo.gif" alt="AIMinecraft logo" width="220">
 </p>
 
-<h1 align="center">AIMinecraft: AI Village for Minetest</h1>
+<h1 align="center">AIMinecraft</h1>
 
 <p align="center">
 Talking villagers with daily jobs and three Voyager-style AI players that live in a
