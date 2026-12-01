@@ -208,6 +208,9 @@ function A.dig(bot, p)
 	if idx then toolname = list[idx]:get_name() end
 	local drops = minetest.get_node_drops(node, toolname)
 	minetest.remove_node(p)
+	if node.name == "default:blueberry_bush_leaves_with_berries" and def.after_dig_node then
+		def.after_dig_node(p, node, {}, nil)   -- picking berries leaves the bush to regrow them
+	end
 	if def.sounds and def.sounds.dug then
 		minetest.sound_play(def.sounds.dug, {pos = p, max_hear_distance = 16}, true)
 	end
@@ -267,7 +270,7 @@ function A.dig_down(bot, names, maxsteps)
 		end
 		A.walk_to(bot, {x = nx.x, y = f.y - 1, z = nx.z}, 0.6, 6)
 		if U.find_nearest_node(bot.obj:get_pos(), names, 5) or
-				U.find_nearest_node(bot.obj:get_pos(), names, 4, nil, true) then return true end
+				U.find_nearest_node(bot.obj:get_pos(), names, 8, nil, true) then return true end
 	end
 	return false, "dug down " .. maxsteps .. " steps but found no " .. table.concat(names, "/")
 end
@@ -280,6 +283,37 @@ local function underground(pos)
 	return (minetest.get_natural_light(p, 0.5) or 15) < 8
 end
 A.underground = underground
+
+-- Tunnel (2 blocks high) toward a hidden ore until it is within arm's reach.
+function A.tunnel_toward(bot, tp, maxsteps)
+	for _ = 1, maxsteps or 12 do
+		local pos = bot.obj:get_pos()
+		if not pos then return false, "my body despawned" end
+		if vector.distance({x = pos.x, y = pos.y + 1.5, z = pos.z}, tp) <= 4.4 then return true end
+		local f = U.feet(bot.obj)
+		local dx, dz = tp.x - f.x, tp.z - f.z
+		local d = {x = 0, z = 0}
+		if math.abs(dx) >= math.abs(dz) and dx ~= 0 then d.x = dx > 0 and 1 or -1
+		elseif dz ~= 0 then d.z = dz > 0 and 1 or -1 end
+		local dy = tp.y < f.y - 1 and -1 or (tp.y > f.y + 2 and 1 or 0)
+		local nx = {x = f.x + d.x, y = f.y + dy, z = f.z + d.z}
+		local cells = {{x = nx.x, y = nx.y, z = nx.z}, {x = nx.x, y = nx.y + 1, z = nx.z}}
+		if dy > 0 then cells[#cells + 1] = {x = f.x, y = f.y + 2, z = f.z} end   -- headroom to step up
+		for _, c in ipairs(cells) do
+			local name = minetest.get_node(c).name
+			if name == "ignore" then return false, "reached unexplored map" end
+			if V.protected(c) then return false, "can't dig inside the village" end
+			if U.liquid(c) then return false, "hit water while tunnelling" end
+			if not U.passable(c) then
+				local ok, msg = A.dig(bot, c)
+				if not ok then return false, msg end
+			end
+		end
+		if d.x == 0 and d.z == 0 and dy == 0 then return false, "can't get closer" end
+		A.walk_to(bot, nx, 0.6, 6)
+	end
+	return false, "ore is too far inside the rock"
+end
 
 -- Back to daylight: walk up the staircase we dug, or climb straight out.
 function A.go_surface(bot)
@@ -305,6 +339,23 @@ function A.go_surface(bot)
 	return false
 end
 
+-- Good-player rule: felling the bottom log of a tree replants a sapling of the same kind,
+-- so the forest near the village regrows (saplings grow in ~5-25 minutes).
+local SAPLINGS = {
+	["default:tree"] = "default:sapling", ["default:jungletree"] = "default:junglesapling",
+	["default:pine_tree"] = "default:pine_sapling", ["default:acacia_tree"] = "default:acacia_sapling",
+	["default:aspen_tree"] = "default:aspen_sapling",
+}
+function A.replant(p, dug_name)
+	local sap = SAPLINGS[dug_name]
+	if not sap or not minetest.registered_nodes[sap] or V.protected(p) then return false end
+	local below = {x = p.x, y = p.y - 1, z = p.z}
+	if minetest.get_item_group(minetest.get_node(below).name, "soil") == 0 then return false end
+	if minetest.get_node(p).name ~= "air" then return false end
+	minetest.set_node(p, {name = sap})   -- on_construct starts the growth timer
+	return true
+end
+
 function A.collect(bot, act)
 	local target = act.target or act.item or act.node or act.block
 	local names = U.resolve_node_target(target)
@@ -312,6 +363,7 @@ function A.collect(bot, act)
 	local want = clamp(act.count or 1, 1, 24)
 	local got, black, tries = 0, {}, 0
 	local explored, dug_down = 0, false
+	local trip = {}   -- one exploring trip keeps a single heading instead of zig-zagging
 	local label = table.concat(names, "/")
 	local deadline = minetest.get_us_time() + 200 * 1e6
 	if not stone_like(names) then A.go_surface(bot) end
@@ -323,8 +375,8 @@ function A.collect(bot, act)
 		U.load_around(pos, 24)
 		local tp = U.find_nearest_node(pos, names, 24, black)
 		if not tp and stone_like(names) then
-			-- underground: ore hidden behind a block or two is still worth digging to
-			tp = U.find_nearest_node(pos, names, 4, black, true)
+			-- underground: ore hidden inside the rock is still worth tunnelling to
+			tp = U.find_nearest_node(pos, names, 8, black, true)
 		end
 		if not tp then
 			if stone_like(names) and not dug_down then
@@ -333,15 +385,26 @@ function A.collect(bot, act)
 				if not ok then
 					return got > 0, msg .. " (collected " .. got .. "/" .. want .. ")"
 				end
-			elseif explored < 2 then
+			elseif explored < 4 then
+				-- nearby trees/ore used up: head out further, always in the same direction
 				explored = explored + 1
-				A.explore(bot, {distance = 24})
+				trip.distance = 32
+				A.explore(bot, trip)
 			else
 				break
 			end
 		else
 			local eye = {x = pos.x, y = pos.y + 1.5, z = pos.z}
 			local hidden = not U.exposed(tp)
+			if hidden and vector.distance(eye, tp) > 5.5 then
+				local ok, msg = A.tunnel_toward(bot, tp, 12)
+				if not ok and msg and msg:find("^need ") then
+					return got > 0, msg .. " (collected " .. got .. "/" .. want .. ")"
+				end
+				local np = bot.obj:get_pos()
+				if not np then return false, "my body despawned" end
+				eye = {x = np.x, y = np.y + 1.5, z = np.z}
+			end
 			if vector.distance(eye, tp) > 4.4 and not hidden then
 				local spot = U.stand_spot_for(tp, pos)
 				if spot then A.walk_to(bot, spot, 0.7, 30) end
@@ -363,9 +426,11 @@ function A.collect(bot, act)
 						end
 					end
 				end
+				local dug_name = minetest.get_node(tp).name
 				if ok then ok, msg, need_tool = A.dig(bot, tp) end
 				if ok then
 					got = got + 1
+					A.replant(tp, dug_name)
 				elseif need_tool then
 					return got > 0, msg .. " (collected " .. got .. "/" .. want .. ")"
 				else
@@ -393,6 +458,18 @@ function A.craft(bot, act)
 			local made = U.count(bot.inv, item) - before
 			A.set_anim(bot, "stand")
 			if made > 0 then return true, "crafted " .. made .. " " .. item .. " (then: " .. msg .. ")" end
+			-- wrong wood type? (fence_wood needs apple-tree planks; acacia logs make fence_acacia_wood)
+			if item:find("wood$") then
+				for _, w in ipairs({"acacia_wood", "pine_wood", "aspen_wood", "junglewood"}) do
+					local alt = item:gsub("wood$", w)
+					local log = ({acacia_wood = "default:acacia_tree", pine_wood = "default:pine_tree",
+						aspen_wood = "default:aspen_tree", junglewood = "default:jungletree"})[w]
+					if alt ~= item and minetest.registered_items[alt] and
+							(U.count(bot.inv, log) > 0 or U.count(bot.inv, "default:" .. w) > 0) then
+						return false, msg .. " - but you can craft " .. alt .. " from the " .. w .. " you have"
+					end
+				end
+			end
 			return false, msg
 		end
 		A.sleep(bot, 0.5)
@@ -402,36 +479,72 @@ function A.craft(bot, act)
 end
 
 -- Put a node in front of / next to the bot. Returns its position.
-function A.place_near(bot, name, param2)
+-- Free spot on solid ground near the bot: in front first, then the 4 sides, then a ring 2-3 out.
+-- `tall`: also needs the block above free (doors).
+local function free_spot(bot, tall)
 	local f = U.feet(bot.obj)
-	local yaw = bot.obj:get_yaw() or 0
-	local fwd = minetest.yaw_to_dir(yaw)
+	local fwd = minetest.yaw_to_dir(bot.obj:get_yaw() or 0)
 	local dirs = {{x = math.floor(fwd.x + 0.5), z = math.floor(fwd.z + 0.5)},
 		{x = 1, z = 0}, {x = -1, z = 0}, {x = 0, z = 1}, {x = 0, z = -1}}
+	for r = 2, 3 do
+		for dx = -r, r do for dz = -r, r do
+			if math.max(math.abs(dx), math.abs(dz)) == r then dirs[#dirs + 1] = {x = dx, z = dz} end
+		end end
+	end
 	for _, d in ipairs(dirs) do
 		if d.x ~= 0 or d.z ~= 0 then
-			local p = {x = f.x + d.x, y = f.y, z = f.z + d.z}
-			if U.passable(p) and U.solid({x = p.x, y = p.y - 1, z = p.z}) and not V.protected(p) then
-				local def = minetest.registered_nodes[name]
-				if def and def.paramtype2 == "wallmounted" then param2 = 1 end
-				minetest.set_node(p, {name = name, param2 = param2 or 0})
-				if def and def.sounds and def.sounds.place then
-					minetest.sound_play(def.sounds.place, {pos = p}, true)
+			for _, dy in ipairs({0, 1, -1}) do   -- uneven ground: one step up or down is fine
+				local p = {x = f.x + d.x, y = f.y + dy, z = f.z + d.z}
+				local above = {x = p.x, y = p.y + 1, z = p.z}
+				if U.passable(p) and U.solid({x = p.x, y = p.y - 1, z = p.z}) and not V.protected(p)
+						and (not tall or U.passable(above)) then
+					return p
 				end
-				return p
 			end
 		end
 	end
 end
 
+function A.place_near(bot, name, param2)
+	local p = free_spot(bot)
+	if not p then return nil end
+	local def = minetest.registered_nodes[name]
+	if def and def.paramtype2 == "wallmounted" then param2 = 1 end
+	minetest.set_node(p, {name = name, param2 = param2 or 0})
+	if def and def.sounds and def.sounds.place then
+		minetest.sound_play(def.sounds.place, {pos = p}, true)
+	end
+	return p
+end
+
+-- Doors are items whose placement creates two nodes (doors:door_wood -> door_wood_a + doors:hidden).
+local function place_door(bot, item)
+	local p = free_spot(bot, true)
+	if not p then return nil end
+	local facing = minetest.dir_to_facedir(minetest.yaw_to_dir(bot.obj:get_yaw() or 0))
+	minetest.set_node(p, {name = item .. "_a", param2 = facing})
+	if minetest.registered_nodes["doors:hidden"] then
+		minetest.set_node({x = p.x, y = p.y + 1, z = p.z}, {name = "doors:hidden", param2 = facing})
+	end
+	minetest.get_meta(p):set_int("state", 0)
+	local def = minetest.registered_nodes[item .. "_a"]
+	if def and def.sounds and def.sounds.place then minetest.sound_play(def.sounds.place, {pos = p}, true) end
+	return p
+end
+
 function A.place(bot, act)
 	local item = U.resolve_item(act.item)
-	if not item or not minetest.registered_nodes[item] then
+	local is_door = item and minetest.registered_nodes[item .. "_a"] ~= nil and item:find("door") ~= nil
+	if not item or not (minetest.registered_nodes[item] or is_door) then
 		return false, "'" .. tostring(act.item) .. "' is not a placeable block"
 	end
-	if U.count(bot.inv, item) < 1 then return false, "I have no " .. item end
+	if U.count(bot.inv, item) < 1 then
+		U.try_craft(bot.inv, item)
+		if U.count(bot.inv, item) < 1 then return false, "I have no " .. item end
+	end
 	A.set_anim(bot, "mine")
-	local p = A.place_near(bot, item)
+	local p
+	if is_door then p = place_door(bot, item) else p = A.place_near(bot, item) end
 	A.sleep(bot, 0.4)
 	A.set_anim(bot, "stand")
 	if not p then return false, "no free space here to place " .. item end
@@ -439,17 +552,42 @@ function A.place(bot, act)
 	return true, "placed " .. item .. " at " .. minetest.pos_to_string(p)
 end
 
+-- What to put in the furnace to get `item` ("glass" -> sand, "stone" -> cobble,
+-- "steel_ingot" -> iron_lump). Prefers an input the bot is carrying.
+local function smelt_input_for(bot, item)
+	local inputs = {}
+	for _, r in ipairs(minetest.get_all_craft_recipes(item) or {}) do
+		if r.method == "cooking" and r.items and r.items[1] then inputs[#inputs + 1] = r.items[1] end
+	end
+	for _, spec in ipairs(inputs) do
+		for _, s in ipairs(bot.inv:get_list("main")) do
+			if not s:is_empty() and U.matches(s:get_name(), spec) then return s:get_name() end
+		end
+	end
+	return nil, inputs[1]
+end
+
 function A.smelt(bot, act)
 	local item = U.resolve_item(act.item)
 	if not item then return false, "unknown item '" .. tostring(act.item) .. "'" end
 	local res = minetest.get_craft_result({method = "cooking", width = 1, items = {ItemStack(item)}})
-	if not res or res.item:is_empty() then return false, item .. " can't be smelted" end
+	if not res or res.item:is_empty() then
+		-- the planner named the result instead of the input: smelt the input instead
+		local input, hint = smelt_input_for(bot, item)
+		if not input then
+			if hint then return false, item .. " is made by smelting " .. hint .. "; get some " .. hint .. " first" end
+			return false, item .. " can't be smelted"
+		end
+		item = input
+		res = minetest.get_craft_result({method = "cooking", width = 1, items = {ItemStack(item)}})
+	end
 	local n = math.min(clamp(act.count or 1, 1, 32), U.count(bot.inv, item))
 	if n < 1 then return false, "I have no " .. item .. " to smelt" end
 
+	-- use any furnace close by, including the village forge (borrowing it is allowed,
+	-- only placing/digging blocks in the village is not)
 	local pos = bot.obj:get_pos()
-	local fpos = minetest.find_node_near(pos, 6, {"default:furnace", "default:furnace_active"})
-	if fpos and V.protected(fpos) then fpos = nil end
+	local fpos = minetest.find_node_near(pos, 16, {"default:furnace", "default:furnace_active"})
 	local placed = false
 	if not fpos then
 		if U.count(bot.inv, "default:furnace") < 1 then
@@ -459,7 +597,10 @@ function A.smelt(bot, act)
 		local face = bot.obj:get_yaw() and minetest.dir_to_facedir(
 			vector.multiply(minetest.yaw_to_dir(bot.obj:get_yaw()), -1)) or 0
 		fpos = A.place_near(bot, "default:furnace", face)
-		if not fpos then return false, "no room to put my furnace down" end
+		if not fpos then
+			return false, "no room to put my furnace down here" ..
+				(V.protected(U.feet(bot.obj)) and " (inside the village: use its forge or walk out first)" or "")
+		end
 		U.take(bot.inv, "default:furnace", 1)
 		placed = true
 	end
@@ -537,8 +678,25 @@ function A.build(bot, act)
 	local shape = SHAPES[tostring(act.structure or act.shape or ""):lower()]
 	if not shape then return false, "unknown structure; use pillar, platform, wall, tower or hut" end
 	local mat = U.resolve_item(act.material or "default:wood")
+	if mat and not minetest.registered_nodes[mat] then
+		-- "steel" / "steel_ingot" -> default:steelblock, "copper" -> default:copperblock ...
+		local base = mat:gsub("^[%w_]+:", ""):gsub("_ingot$", ""):gsub("_lump$", "")
+		for _, cand in ipairs({"default:" .. base .. "block", "default:" .. base}) do
+			if minetest.registered_nodes[cand] then mat = cand break end
+		end
+	end
 	if not mat or not minetest.registered_nodes[mat] then
-		return false, "'" .. tostring(act.material) .. "' is not a building block"
+		local have = {}
+		for _, s in ipairs(bot.inv:get_list("main")) do
+			local n = s:get_name()
+			local nd = minetest.registered_nodes[n]
+			if nd and nd.walkable ~= false and not have[n] and #have < 6 then
+				have[n] = true
+				have[#have + 1] = n:gsub("^default:", "") .. " " .. U.count(bot.inv, n)
+			end
+		end
+		return false, "'" .. tostring(act.material) .. "' is not a building block; blocks I carry: " ..
+			(#have > 0 and table.concat(have, ", ") or "none (collect cobble or tree logs)")
 	end
 	local f0 = U.feet(bot.obj)
 	if V.protected(f0) or vector.distance(f0, V.center or f0) < V.R + 8 then
@@ -575,7 +733,42 @@ function A.build(bot, act)
 		A.sleep(bot, 0.15)
 	end
 	A.set_anim(bot, "stand")
+	A.remember_build(bot, tostring(act.structure):lower(), f0)
 	return true, "built a " .. act.structure .. " from " .. #todo .. " " .. mat .. " at " .. minetest.pos_to_string(f0)
+end
+
+-- Each AI player remembers what it built and where, so "goto my hut" / "show me your house" works.
+function A.remember_build(bot, kind, pos)
+	local S = aicraft.storage
+	local list = minetest.deserialize(S:get_string("bot_builds_" .. bot.name)) or {}
+	list[#list + 1] = {kind = kind, pos = vector.round(pos)}
+	while #list > 8 do table.remove(list, 1) end
+	S:set_string("bot_builds_" .. bot.name, minetest.serialize(list))
+end
+
+local BUILD_WORDS = {hut = "hut", house = "hut", home = "hut", shelter = "hut", base = "hut", cabin = "hut",
+	tower = "tower", pillar = "pillar", wall = "wall", platform = "platform", build = "", building = ""}
+-- "stone hut", "my house", "Bex's tower", or a copied "(x,y,z)" placeholder -> a remembered build position
+function A.find_build(bot, text)
+	if not bot then return nil end
+	local low = text:lower()
+	local want
+	for w, kind in pairs(BUILD_WORDS) do
+		if low:find("%f[%a]" .. w .. "s?%f[%A]") then want = kind break end
+	end
+	if not want and not low:find("x%s*,%s*y%s*,%s*z") and not low:find("%?%?") then return nil end
+	-- someone else's build? ("Bex's hut")
+	local owner = bot.name
+	for bname in pairs(aicraft.bots.list) do
+		if low:find(bname:lower(), 1, true) then owner = bname end
+	end
+	local list = minetest.deserialize(aicraft.storage:get_string("bot_builds_" .. owner)) or {}
+	for i = #list, 1, -1 do
+		if not want or want == "" or list[i].kind == want or (want == "hut" and list[i].kind == "house") then
+			return list[i].pos
+		end
+	end
+	return list[#list] and list[#list].pos or nil
 end
 
 -- Resolve "village", "player:NAME", "bot:NAME", a villager name, or {x,y,z}.
@@ -586,6 +779,9 @@ function A.resolve_target(t, from)
 	end
 	if type(t) ~= "string" then return nil end
 	local s = t:gsub("^%s+", ""):gsub("%s+$", "")
+	-- "(608,9,21)" / "608, 9, 21" - e.g. a remembered build location
+	local cx, cy, cz = s:match("^%(?%s*(-?%d+)%s*,%s*(-?%d+)%s*,%s*(-?%d+)%s*%)?$")
+	if cx then return {x = tonumber(cx), y = tonumber(cy), z = tonumber(cz)} end
 	local kind, name = s:match("^(%a+):(.+)$")
 	name = name or s
 	local low = name:lower()
@@ -617,7 +813,9 @@ function A.resolve_target(t, from)
 end
 
 A["goto"] = function(bot, act)
-	local tp = A.resolve_target(act.target or act.pos or act.player, bot.obj:get_pos())
+	local target = act.target or act.pos or act.player
+	local tp = A.resolve_target(target, bot.obj:get_pos())
+	if not tp and type(target) == "string" then tp = A.find_build(bot, target) end
 	if not tp then return false, "don't know where '" .. minetest.write_json(act.target or "") .. "' is" end
 	local ok, msg = A.walk_to(bot, vector.round(tp), 2.5, 60)
 	return ok, ok and "arrived" or msg
@@ -637,10 +835,11 @@ function A.explore(bot, act)
 		A.walk_to(bot, road_out, 2, 25)
 		pos = bot.obj:get_pos() or pos
 	end
-	local a = math.random() * math.pi * 2
-	if V.center and vector.distance(pos, V.center) < V.R + 10 then
+	local a = tonumber(act.heading) or math.random() * math.pi * 2
+	if not act.heading and V.center and vector.distance(pos, V.center) < V.R + 10 then
 		a = math.atan2(pos.z - V.center.z, pos.x - V.center.x) + (math.random() - 0.5)
 	end
+	act.heading = a   -- callers that explore repeatedly keep going the same way
 	A.walk_dir(bot, {x = math.cos(a), y = 0, z = math.sin(a)}, dist / 4)
 	return true, "explored, now at " .. minetest.pos_to_string(vector.round(bot.obj:get_pos() or pos))
 end

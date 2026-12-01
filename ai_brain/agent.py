@@ -169,20 +169,39 @@ def expand_skills(actions: list, depth: int = 0) -> list[dict]:
 # --------------------------------------------------------------------------
 # Self-verification
 # --------------------------------------------------------------------------
+GAVE_RE = re.compile(r"gave (\d+) (\S+) to ")
+
+
+def given_items(results: list) -> dict:
+    """Items handed to someone during the plan ("gave 2 default:dirt to singleplayer")."""
+    out: dict = {}
+    for r in results:
+        m = GAVE_RE.search(str(r.get("msg", ""))) if r.get("ok") else None
+        if m:
+            out[m.group(2)] = out.get(m.group(2), 0) + int(m.group(1))
+    return out
+
+
 def verify(current: dict, obs: dict) -> tuple[bool, str]:
     results = obs.get("results") if isinstance(obs.get("results"), list) else []
     inv = obs.get("inventory") if isinstance(obs.get("inventory"), dict) else {}
+    # Items given away count as obtained: a "bring me X" order is done once X was handed over,
+    # otherwise the bot would see X missing from its own inventory and give it again.
+    given = given_items(results)
     missing = []
     for item, n in (current.get("success") or {}).items():
         try:
             n = int(n)
         except (TypeError, ValueError):
             n = 1
-        if inv.get(item, 0) < n:
-            missing.append(f"{item}: have {inv.get(item, 0)}, need {n}")
+        have = inv.get(item, 0) + given.get(item, 0)
+        if have < n:
+            missing.append(f"{item}: have {have}, need {n}")
     failed = [r for r in results if not r.get("ok")]
     if current.get("success") and not missing:
         return True, "success criteria met"
+    if current.get("order") and given and not failed:
+        return True, "handed over what was asked for"
     if not current.get("success") and not failed and results:
         return True, "all actions succeeded"
     parts = []
@@ -199,7 +218,33 @@ def verify(current: dict, obs: dict) -> tuple[bool, str]:
 # --------------------------------------------------------------------------
 PLAN_FORMAT = """Reply ONLY with JSON: {"thought": "1 sentence", "task": "short task name",
 "success": {"item": count} or {}, "actions": [4-10 action objects that keep you busy],
-"say": "optional chat line said at the START (don't claim it's done) or empty"}"""
+"say": "optional chat line said at the START (don't claim it's done) or empty"}
+Never write a "say" (top-level or action) that claims something is done, given or found before
+the action that does it has run; say what you are ABOUT to do instead."""
+
+BUILT_RE = re.compile(r"built an? (\w+) from (\d+) (\S+) at \((-?\d+),(-?\d+),(-?\d+)\)")
+
+
+def record_builds(st: dict, results: list):
+    """Remember finished structures so the bot can talk about / show them later."""
+    for r in results:
+        m = BUILT_RE.search(str(r.get("msg", ""))) if r.get("ok") else None
+        if m:
+            kind, _, mat, x, y, z = m.groups()
+            st.setdefault("builds", []).append(f"{kind} of {short(mat)} at ({x},{y},{z})")
+            st["builds"] = st["builds"][-8:]
+
+
+def fmt_builds(st: dict) -> str:
+    return ", ".join(st.get("builds") or []) or "none yet"
+
+
+def pending_human_order(st: dict):
+    """An unfinished request from a human (queued or being worked on), or None."""
+    for o in (st.get("order"), (st.get("current") or {}).get("order")):
+        if o and o.get("from") not in AGENTS:
+            return o
+    return None
 
 
 def build_plan_prompt(bot: str, obs: dict, st: dict) -> tuple[str, str]:
@@ -210,6 +255,8 @@ def build_plan_prompt(bot: str, obs: dict, st: dict) -> tuple[str, str]:
 
     parts = ["CURRENT STATE:", fmt_obs(obs), ""]
     parts.append("Done so far: " + (", ".join(st["completed"][-8:]) or "nothing"))
+    if st.get("builds"):
+        parts.append("Your builds: " + fmt_builds(st))
     if st["failed"]:
         parts.append("Gave up on (avoid for now): " + ", ".join(st["failed"][-3:]))
 
@@ -262,6 +309,8 @@ async def step(obs: dict) -> dict:
 
     # 1. Self-verification of the previous attempt.
     order_used = st.get("order")
+    if isinstance(obs.get("results"), list):
+        record_builds(st, obs["results"])
     if cur and isinstance(obs.get("results"), list) and obs["results"] and not obs.get("interrupted"):
         ok, why = verify(cur, obs)
         req = cur.get("order")
@@ -323,22 +372,38 @@ async def chat(req: dict) -> dict:
     cur = (st.get("current") or {}).get("task", "deciding what to do")
     st["chat"] = (st.get("chat") or [])[-10:] + [f"{player}: {message}"]
     who = f"{player} (another AI player, your teammate)" if from_ai else f"{player} (a human player)"
+    # A teammate's request must never replace an unfinished request from a human.
+    human_order = pending_human_order(st) if from_ai else None
     system = (f"{cfg['persona']}\nYou are an AI player in Minetest, playing on your own like a normal player. "
               "You can: collect resources, craft tools, smelt, place blocks, build (pillar/wall/tower/hut), "
               "follow or go to someone, give items to a human or AI player.\n"
-              "Reply like a real player in game chat: 1-2 short sentences, no emojis, no asterisks.")
+              "Reply like a real player in game chat: 1-2 short sentences, no emojis, no asterisks.\n"
+              "Be truthful: only say you did, have, gave or built something if your inventory, 'done so far' "
+              "or 'your builds' below shows it. When you agree to do something, say you WILL do it "
+              "(e.g. \"On it, I'll bring you one\"), never that it is already done.")
     recent = req.get("recent_chat") if isinstance(req.get("recent_chat"), list) else []
+    if human_order:
+        order_rule = (f'You are busy with a request from {human_order["from"]} (a human): "{human_order["text"]}". '
+                      'Politely tell your teammate you will help after that; "order" MUST be empty string.')
+    elif from_ai:
+        order_rule = "you may politely decline a teammate if you're busy with something important; otherwise empty string."
+    else:
+        order_rule = ("always accept reasonable requests from humans, EVEN IF you don't have the items yet: "
+                      "the order is to go and get them (collect/craft first, then give). Only leave \"order\" "
+                      "empty for plain chat or questions.")
     user = (f"Your current task: {cur}\nYour inventory: {fmt_inventory(req.get('inventory'))}\n"
+            f"Done so far: {', '.join(st['completed'][-6:]) or 'nothing yet'}\n"
+            f"Your builds: {fmt_builds(st)}\n"
             + ("Recent public chat:\n  " + "\n  ".join(recent[-4:]) + "\n" if recent else "")
             + "Your recent conversation:\n  " + "\n  ".join(st["chat"][-5:]) + "\n\n"
             f"{who} just said to you: \"{message}\"\n"
             'Reply with ONLY JSON: {"reply": "your chat reply", "order": "..."}\n'
             '"order": if they asked you to DO something in the game that you will do, restate it as one '
             'concrete task including who it is for (e.g. "give singleplayer 3 default:wood", "follow '
-            'singleplayer for 60 seconds", "build a pillar of default:wood next to singleplayer"); '
-            + ("you may politely decline a teammate if you're busy with something important; " if from_ai else
-               "always accept reasonable requests from humans; ")
-            + 'otherwise empty string.')
+            'singleplayer for 60 seconds", "build a pillar of default:wood next to singleplayer"). '
+            'If they want you to show them or take them somewhere (e.g. your house), the order is '
+            '"goto <that place> so singleplayer can follow" - you lead, you do not follow them. '
+            + order_rule)
     try:
         raw = await llm.chat(cfg["model"], system, user, json_mode=True, max_tokens=500, temperature=0.9)
     except Exception as e:
@@ -346,6 +411,8 @@ async def chat(req: dict) -> dict:
         return {"reply": "Sorry, give me a second, I'm busy.", "order": ""}
     reply = " ".join(str(raw.get("reply", "")).replace("*", "").split())[:250] or "Hm?"
     order = str(raw.get("order", "") or "").strip()[:200]
+    if human_order:
+        order = ""   # enforced in code too, in case the model ignores the instruction
     st["chat"].append(f"{bot}: {reply}")
     if order:
         st["order"] = {"from": player, "text": order}

@@ -1,7 +1,8 @@
--- aicraft: AI village (project: ~/luanti-lab/ai_village).
+-- aicraft: AI village (project: ~/AIMinecraft/ai_village).
 --   * village.lua   builds a demo village at a flat grassland spot near spawn
 --   * villagers.lua villagers that talk through the Groq brain
 --   * bots.lua      AI players (Voyager-style) that live and act on their own
+--   * resources.lua replants trees/berry bushes and tops up iron around the village
 aicraft = {}
 
 local modpath = minetest.get_modpath("aicraft")
@@ -84,6 +85,7 @@ dofile(modpath .. "/villagers.lua")
 dofile(modpath .. "/actions.lua")
 dofile(modpath .. "/bots.lua")
 dofile(modpath .. "/chat.lua")
+dofile(modpath .. "/resources.lua")
 
 -- Developer tests (tools/run_tests.sh sets aicraft.test = unit | scenario)
 local test = minetest.settings:get("aicraft.test")

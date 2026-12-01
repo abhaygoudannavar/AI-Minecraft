@@ -217,6 +217,10 @@ function U.resolve_node_target(t)
 		["default:cobble"] = "default:stone", coal = "default:stone_with_coal", ["default:coal_lump"] = "default:stone_with_coal",
 		iron = "default:stone_with_iron", ["default:iron_lump"] = "default:stone_with_iron",
 		sand = "group:sand", dirt = "group:soil", flowers = "group:flower", apple = "default:apple",
+		apples = "default:apple", food = "default:apple",
+		blueberries = "default:blueberry_bush_leaves_with_berries", berries = "default:blueberry_bush_leaves_with_berries",
+		blueberry = "default:blueberry_bush_leaves_with_berries",
+		["default:blueberries"] = "default:blueberry_bush_leaves_with_berries",
 		["default:wood"] = "group:tree",
 	}
 	if friendly[t] then return {friendly[t]} end
@@ -355,7 +359,7 @@ function U.try_craft(inv, item, depth, visiting)
 	local recipes = minetest.get_all_craft_recipes(item)
 	if not recipes then return false, "there is no recipe for " .. item end
 	visiting[item] = true
-	local best_missing
+	local best_missing, best_short
 	-- pass 1: recipes we can make right now; pass 2: allow crafting intermediates
 	for pass = 1, 2 do
 		for _, r in ipairs(recipes) do
@@ -394,7 +398,18 @@ function U.try_craft(inv, item, depth, visiting)
 					visiting[item] = nil
 					return true
 				end
-				if pass == 2 then best_missing = best_missing or table.concat(missing, ", ") end
+				if pass == 2 then
+					-- report the recipe that is closest to possible (fewest items short), so the
+					-- planner hears "need a log" for planks rather than the 2-slabs recipe
+					local text = table.concat(missing, ", ")
+					local short = 0
+					for spec, n in pairs(need) do short = short + math.max(0, n - U.count(inv, spec)) end
+					-- prefer basic ingredients (logs) over recycled/rare ones (slabs, stairs, bush stems)
+					if text:find("slab") or text:find("stair") or text:find("bush") then short = short + 0.5 end
+					if not best_short or short < best_short then
+						best_short, best_missing = short, text
+					end
+				end
 			end
 		end
 	end

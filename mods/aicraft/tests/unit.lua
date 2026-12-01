@@ -30,6 +30,43 @@ local function crafting()
 	-- regression: making planks must never turn planks into slabs
 	U.try_craft(with({"default:tree 4"}), "default:pick_wood")
 	check("craft: no slabs created", U.count(inv, "group:slab") == 0, U.inv_summary(inv))
+	-- bug fix: the error names the easiest recipe (a log), not the 2-slabs recipe
+	local _, msg = U.try_craft(with({}), "default:wood")
+	check("craft error points to logs, not slabs", msg and msg:find("tree") and not msg:find("slab"), msg)
+end
+
+local function fixes()
+	local VL, A = aicraft.villagers, aicraft.actions
+	for _, c in ipairs({{"hi old tom", "tom"}, {"Professor Elm how are you", "elm"}, {"hey milo", "milo"},
+			{"greta?", "greta"}, {"captain rhea!", "rhea"}, {"hello there", nil}, {"the professor is old", nil}}) do
+		check("villager named in '" .. c[1] .. "'", VL.named_in(c[1]) == c[2], VL.named_in(c[1]))
+	end
+	local p = A.resolve_target("(608,9,21)")
+	check("goto accepts (x,y,z)", p and p.x == 608 and p.y == 9 and p.z == 21)
+	-- builds are remembered per AI player: "my hut", "stone hut", "Bex's tower"
+	local aria, bex = B.list.Aria, B.list.Bex
+	A.remember_build(aria, "hut", {x = 700, y = 10, z = 50})
+	A.remember_build(bex, "tower", {x = 710, y = 11, z = 60})
+	local h = A.find_build(aria, "my hut")
+	check("goto 'my hut' finds own hut", h and h.x == 700, h and minetest.pos_to_string(h))
+	h = A.find_build(aria, "stone house")
+	check("goto 'stone house' finds the hut", h and h.x == 700)
+	h = A.find_build(aria, "Bex's tower")
+	check("goto \"Bex's tower\" finds Bex's build", h and h.x == 710)
+	check("unrelated text is not a build", A.find_build(aria, "the river") == nil)
+	check("doors are placeable items", minetest.registered_nodes[U.resolve_item("door_wood") .. "_a"] ~= nil,
+		U.resolve_item("door_wood"))
+	-- replanting: find a grass spot away from the village and fell a fake trunk there
+	if V.center then
+		local spot = minetest.find_node_near({x = V.center.x + 45, y = V.center.y, z = V.center.z}, 12,
+			{"default:dirt_with_grass"})
+		if spot then
+			local tp = {x = spot.x, y = spot.y + 1, z = spot.z}
+			minetest.set_node(tp, {name = "air"})
+			check("felled tree is replanted", A.replant(tp, "default:tree") and
+				minetest.get_node(tp).name == "default:sapling", minetest.get_node(tp).name)
+		end
+	end
 end
 
 local function names()
@@ -77,6 +114,26 @@ end
 minetest.after(1, function() crafting(); names(); tools() end)
 minetest.after(25, function()
 	world()
-	minetest.log("action", string.format("[aicraft-test] RESULT %d passed, %d failed", passed, failed))
-	minetest.request_shutdown("tests done")
+	fixes()
+	local r = U.resolve_node_target("blueberries")
+	check("block target 'blueberries'", r and r[1] == "default:blueberry_bush_leaves_with_berries", r and r[1])
+	-- resource keeper: after a restock the ring around the village has enough trees, bushes and iron
+	local finished = false
+	local function finish()
+		if finished then return end
+		finished = true
+		minetest.log("action", string.format("[aicraft-test] RESULT %d passed, %d failed", passed, failed))
+		minetest.request_shutdown("tests done")
+	end
+	aicraft.resources.restock(false, function(report)
+		local s = aicraft.resources.stats or {}
+		local RS = aicraft.resources
+		check("restock: enough trees", (s.trees or 0) >= RS.MIN_TREES, report)
+		check("restock: berry bushes", (s.bushes or 0) >= RS.MIN_BUSHES, s.bushes)
+		check("restock: iron", (s.iron or 0) >= RS.MIN_IRON, s.iron)
+		finish()
+	end)
+	minetest.after(50, function()
+		if not finished then check("restock finished in time", false) finish() end
+	end)
 end)

@@ -376,14 +376,20 @@ local function neighbours_context(except)
 	return list
 end
 
-function VL.talk(vid, pname, message)
+function VL.talk(vid, pname, message, tries)
 	local def = BY_ID[vid]
 	local obj = VL.objs[vid]
 	if not def then return end
 	local le = obj and obj:get_luaentity()
 	if le then
 		if le.busy then
-			minetest.chat_send_player(pname, def.name .. " is still thinking about your last question.")
+			-- mid-conversation (with you or the other villagers): answer as soon as they're free
+			tries = (tries or 0) + 1
+			if tries == 1 then
+				minetest.chat_send_player(pname, minetest.colorize("#c0c0c0",
+					def.name .. " is busy talking - they'll answer you in a moment."))
+			end
+			if tries <= 10 then minetest.after(3, VL.talk, vid, pname, message, tries) end
 			return
 		end
 		le.busy = true
@@ -443,6 +449,24 @@ minetest.register_on_player_receive_fields(function(player, formname, fields)
 	end
 	return true
 end)
+
+-- Villager whose name (or first/last name, e.g. "Tom", "Elm", "Rhea") is in the message.
+function VL.named_in(message)
+	local low = " " .. message:lower():gsub("[^%w]+", " ") .. " "
+	for _, d in ipairs(VL.DEFS) do
+		local full = d.name:lower():gsub("[^%w]+", " ")
+		if low:find(" " .. full .. " ", 1, true) then return d.id end
+	end
+	for _, d in ipairs(VL.DEFS) do
+		for w in d.name:lower():gmatch("%w+") do
+			-- skip titles so "professor"/"captain"/"old" alone don't match
+			if #w > 2 and w ~= "old" and w ~= "professor" and w ~= "captain"
+					and low:find(" " .. w .. " ", 1, true) then
+				return d.id
+			end
+		end
+	end
+end
 
 function VL.nearest(pos, radius)
 	local best, bd

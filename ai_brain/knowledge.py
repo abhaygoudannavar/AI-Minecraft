@@ -34,14 +34,21 @@ GAME_GUIDE = """MINETEST FACTS (item ids: "default:" prefix may be omitted, e.g.
   pick_steel = 3 steel_ingot + 2 stick. furnace = 8 cobble. chest = 8 wood. torch x4 = coal_lump + stick.
   axe_/shovel_/sword_ wood|stone|steel, ladder_wood, fence_wood, sign_wall_wood, doors:door_wood. craft makes planks/sticks itself.
 - Ores: stone_with_coal -> coal_lump; stone_with_iron -> iron_lump (stone pick, below y=5; collect digs down for you).
-- Smelt (furnace + fuel): iron_lump -> steel_ingot, sand -> glass, cobble -> stone.
+- Smelt (furnace + fuel): iron_lump -> steel_ingot, sand -> glass, cobble -> stone. smelt takes the INPUT
+  (smelt cobble to get stone); stone and steel_ingot can't be smelted again.
+- Build materials must be blocks: cobble, stone, wood, steelblock... (not steel_ingot).
+- Planks match their log: acacia_tree -> acacia_wood (fence_acacia_wood), pine_tree -> pine_wood (fence_pine_wood).
+- place doors:door_wood puts a door down (craft it from 6 wood).
 - Tools wear out; spare pickaxes are crafted automatically if you carry cobble+sticks.
+- FOOD (what to give a hungry player): apple (collect "apple" from apple trees), blueberries
+  (collect "blueberries" from berry bushes), bread (farming:bread). Leaves, saplings and wood are NOT food.
 - No hostile mobs, no hunger. The village centre is protected: gather/build 30+ blocks away."""
 
 ACTIONS_GUIDE = """ACTIONS, run in order, each like {"type":"collect","target":"tree","count":4}:
 collect {target, count}: dig nearest blocks (tree, stone, stone_with_iron, sand, group:leaves...)
 craft {item, count} | smelt {item, count} | place {item}
 build {structure: pillar|platform|wall|tower|hut, material}  (needs 4|9|15|32|71 blocks)
-goto {target: "village" | "player:NAME" | "bot:NAME"} | explore {distance}
+goto {target: "village" | "player:NAME" | "bot:NAME" | "my hut" | "Bex's tower" | "(608,9,21)"} | explore {distance}
+  (to show someone your build: goto "my hut" (or its coordinates from "Your builds"); they follow you)
 follow {player, seconds} | give {player: human or AI name, item, count} | say {text} | wait {seconds}
 skill {name}: reuse a skill from your library"""

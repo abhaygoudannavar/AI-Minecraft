@@ -374,8 +374,9 @@ end
 
 -- In minetest_game iron only appears very deep. For a playable demo, add iron
 -- clusters 5-45 blocks under the (already generated) village area, once.
-local function seed_iron()
-	if S:get_int("iron_seeded") == 1 then return end
+-- `force`: top up again later (used by resources.lua when the AI players mined it out).
+function V.seed_iron(force, on_done)
+	if S:get_int("iron_seeded") == 1 and not force then return end
 	local c = V.center
 	local p1 = {x = c.x - 64, y = c.y - 45, z = c.z - 64}
 	local p2 = {x = c.x + 64, y = c.y - 5, z = c.z + 64}
@@ -404,8 +405,10 @@ local function seed_iron()
 		vm:write_to_map(false)
 		S:set_int("iron_seeded", 1)
 		minetest.log("action", "[aicraft] seeded " .. n .. " iron ore under the village area")
+		if on_done then on_done(n) end
 	end)
 end
+local seed_iron = V.seed_iron
 
 local function on_ready()
 	V.ready = true

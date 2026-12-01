@@ -33,6 +33,29 @@ check("no criteria: all actions ok = success",
       agent.verify({"task": "t", "success": {}}, {"inventory": {}, "results": [{"ok": True}]})[0])
 check("malformed results from Lua are tolerated", agent.verify(cur, {"inventory": None, "results": {}})[0] is False)
 
+# bug fix: an order is done once the items were handed over (no second delivery)
+order_cur = {"task": "give dirt", "success": {"default:dirt": 1}, "order": {"from": "singleplayer", "text": "give dirt"}}
+gave = [{"action": "give dirt", "ok": True, "msg": "gave 1 default:dirt to singleplayer"}]
+check("given items count toward success", agent.verify(order_cur, {"inventory": {}, "results": gave})[0])
+check("order without criteria succeeds after a give",
+      agent.verify({**order_cur, "success": {}}, {"inventory": {}, "results": gave})[0])
+check("failed give is not counted", not agent.verify(order_cur, {"inventory": {}, "results": [
+    {"action": "give dirt", "ok": False, "msg": "player x is not online"}]})[0])
+
+# bug fix: a teammate's request must not replace a human's unfinished request
+st = {"order": {"from": "singleplayer", "text": "give singleplayer 1 torch"}, "current": None}
+check("queued human order is protected", agent.pending_human_order(st)["from"] == "singleplayer")
+st = {"order": None, "current": {"task": "t", "order": {"from": "singleplayer", "text": "x"}}}
+check("human order in progress is protected", agent.pending_human_order(st) is not None)
+st = {"order": {"from": "Cody", "text": "give Cody sticks"}, "current": None}
+check("teammate orders are not protected", agent.pending_human_order(st) is None)
+
+# bug fix: builds are remembered with their location
+st = {}
+agent.record_builds(st, [{"ok": True, "msg": "built a hut from 71 default:cobble at (608,9,21)"},
+                         {"ok": False, "msg": "built a hut from 1 default:cobble at (0,0,0)"}])
+check("successful builds remembered", st.get("builds") == ["hut of cobble at (608,9,21)"])
+
 # skills: learned once, expanded when reused
 agent.skills.clear()
 agent.add_skill("Aria", "Craft a wooden pickaxe", [{"type": "collect", "target": "tree"}, {"type": "say", "text": "hi"}])
