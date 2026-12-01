@@ -455,7 +455,7 @@ minetest.register_on_respawnplayer(function(player)
 end)
 
 minetest.register_chatcommand("village", {
-	description = "Teleport to the AI village plaza",
+	description = "Teleport to the village plaza",
 	func = function(name)
 		local p = minetest.get_player_by_name(name)
 		if not p or not V.ready then return false, "The village isn't ready yet." end

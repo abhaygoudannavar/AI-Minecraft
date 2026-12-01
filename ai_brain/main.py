@@ -1,4 +1,4 @@
-"""AI brain for the AI Village Minetest project.
+"""AI brain for AI Minecraft.
 
 Endpoints used by the `aicraft` mod:
   POST /villager/chat   villager replies to a player
@@ -33,7 +33,7 @@ from knowledge import AGENTS  # noqa: E402
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s", datefmt="%H:%M:%S")
 log = logging.getLogger("brain")
 
-app = FastAPI(title="AI Village brain")
+app = FastAPI(title="AI Minecraft brain")
 STARTED = time.time()
 
 

@@ -1,4 +1,4 @@
-# Lines the AI village needs in ~/.minetest/minetest.conf
+# Lines AI Minecraft needs in ~/.minetest/minetest.conf
 secure.http_mods = aicraft
 max_forceloaded_blocks = 64
 aicraft.brain_url = http://127.0.0.1:8100

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One command for the demo: start the AI brain (if needed) and open the AI village world.
+# One command for the demo: start the AI brain (if needed) and open the AI Minecraft world.
 cd "$(dirname "$0")"
 if ! curl -s http://127.0.0.1:8100/health >/dev/null; then
   echo "Starting AI brain (log: ai_brain/brain.log)..."

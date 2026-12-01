@@ -1,4 +1,4 @@
--- aicraft: AI village (project: ~/AIMinecraft/ai_village).
+-- aicraft: the AI Minecraft mod (talking villagers + autonomous AI players).
 --   * village.lua   builds a demo village at a flat grassland spot near spawn
 --   * villagers.lua villagers that talk through the Groq brain
 --   * bots.lua      AI players (Voyager-style) that live and act on their own

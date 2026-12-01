@@ -79,7 +79,7 @@ minetest.register_chatcommand("ai", {
 				return false, "Only the server admin can restock the land."
 			end
 			aicraft.resources.restock(true, function(report)
-				minetest.chat_send_player(name, minetest.colorize("#a0ffa0", "[AI Village] Restocked: " .. report))
+				minetest.chat_send_player(name, minetest.colorize("#a0ffa0", "[AI Minecraft] Restocked: " .. report))
 			end)
 			return true, "Restocking trees, berry bushes and iron around the village..."
 		elseif cmd == "inv" then

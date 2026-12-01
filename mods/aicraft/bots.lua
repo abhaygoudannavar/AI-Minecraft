@@ -214,7 +214,7 @@ minetest.register_on_joinplayer(function(player)
 			if V.ready then B.bring_near_players(bot, player) end
 		end
 		minetest.chat_send_player(player:get_player_name(), minetest.colorize("#a0e0ff",
-			"Welcome to the AI Village!\n" ..
+			"Welcome to AI Minecraft!\n" ..
 			"- Talk to a villager: say their name in chat, right-click them, or chat near one.\n" ..
 			"- Aria, Bex and Cody are AI players. Say their name in chat to talk or give orders,\n" ..
 			"  e.g. \"Cody, bring me some apples\". Right-click one to see its mind and inventory.\n" ..
