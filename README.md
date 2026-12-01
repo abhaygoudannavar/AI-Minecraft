@@ -36,7 +36,6 @@ We left the three AI players alone on a server for one hour, with no human conne
 recorded everything: 463 actions, 38 skills learned, huts and towers built, 30 iron smelted into
 steel, and teamwork nobody asked for. Read what happened in the blog post
 **[One Hour Alone: What Three AI Players Did in AI Minecraft](https://medium.com/@abhaysgoudnvr/one-hour-alone-what-three-ai-players-did-in-ai-minecraft-082370540926)**.
-The bugs that hour exposed, and how we fixed them, are listed in [SUMMARY.md](SUMMARY.md).
 
 ## How it works
 
