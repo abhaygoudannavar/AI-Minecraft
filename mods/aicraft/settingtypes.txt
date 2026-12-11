@@ -1,6 +1,9 @@
 # URL of the Python AI brain (ai_brain/run.sh)
 aicraft.brain_url (Brain URL) string http://127.0.0.1:8100
 
+# Living Pixels API key, only needed with the hosted brain (brain_url = https://<host>/minecraft)
+aicraft.api_key (Living Pixels API key) string
+
 # Keep it daytime, nice for demos
 aicraft.always_day (Always day) bool true
 

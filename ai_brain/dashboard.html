@@ -41,7 +41,7 @@
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 async function refresh() {
   try {
-    const s = await (await fetch('/status')).json();
+    const s = await (await fetch('status' + location.search)).json();
     document.getElementById('meta').textContent =
       `uptime ${Math.floor(s.uptime/60)}m · LLM calls ${s.llm.calls} · errors ${s.llm.errors} · tokens ${s.llm.tokens}`;
     const bots = document.getElementById('bots'); bots.replaceChildren();

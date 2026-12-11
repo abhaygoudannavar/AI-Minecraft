@@ -5,6 +5,7 @@ import os
 from collections import defaultdict
 
 import llm
+import tenant
 
 log = logging.getLogger("brain.villagers")
 
@@ -36,8 +37,8 @@ PROFESSIONS = {
              "every visitor. You get excited easily.",
 }
 
-# (villager_id, player) -> recent lines
-_memory: dict[tuple[str, str], list[str]] = defaultdict(list)
+# (tenant, villager_id, player) -> recent lines
+_memory: dict[tuple[str, str, str], list[str]] = defaultdict(list)
 
 
 async def chat(req: dict) -> dict:
@@ -48,7 +49,7 @@ async def chat(req: dict) -> dict:
     message = (req.get("message") or "").strip() or "Hello!"
     ctx = req.get("context") or {}
 
-    mem = _memory[(vid, player)]
+    mem = _memory[(tenant.current(), vid, player)]
     system = BASE_PROMPT.format(name=name, profession=prof,
                                 backstory=PROFESSIONS.get(prof, PROFESSIONS["farmer"]))
     situation = [f"It is {ctx.get('time', 'day')}."]

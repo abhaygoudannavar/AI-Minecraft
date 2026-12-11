@@ -19,9 +19,11 @@ import logging
 import re
 import time
 from collections import deque
+from collections.abc import MutableMapping
 from pathlib import Path
 
 import llm
+import tenant
 from knowledge import ACTIONS_GUIDE, AGENTS, DEFAULT_AGENT, GAME_GUIDE
 
 log = logging.getLogger("brain.agent")
@@ -35,11 +37,25 @@ MAX_ACTIONS = 12
 ACTION_TYPES = {"collect", "craft", "smelt", "place", "build", "goto", "explore",
                 "follow", "give", "say", "wait", "skill"}
 
-events: deque = deque(maxlen=200)   # shown on the dashboard
+_events: dict[str, deque] = {}       # tenant -> recent events, shown on the dashboard
+
+
+def tenant_dir() -> Path:
+    """Data folder of the current tenant (the original data folder when run locally)."""
+    t = tenant.current()
+    if not t:
+        return DATA
+    d = DATA / "tenants" / t
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def events_for() -> deque:
+    return _events.setdefault(tenant.current(), deque(maxlen=200))
 
 
 def log_event(bot: str, kind: str, text: str):
-    events.append({"t": time.time(), "bot": bot, "kind": kind, "text": text})
+    events_for().append({"t": time.time(), "bot": bot, "kind": kind, "text": text})
     log.info(f"[{bot}] {kind}: {text}")
 
 
@@ -59,21 +75,53 @@ def _save(path: Path, data):
     tmp.replace(path)
 
 
-skills: dict = _load(SKILLS_FILE, {})
-_states: dict[str, dict] = {}
+class _TenantSkills(MutableMapping):
+    """The skill library of the current tenant; behaves like a dict."""
+
+    def __init__(self):
+        self._by_tenant: dict[str, dict] = {}
+
+    def current(self) -> dict:
+        t = tenant.current()
+        if t not in self._by_tenant:
+            self._by_tenant[t] = _load(tenant_dir() / "skills.json", {})
+        return self._by_tenant[t]
+
+    def save(self):
+        _save(tenant_dir() / "skills.json", self.current())
+
+    def __getitem__(self, k):
+        return self.current()[k]
+
+    def __setitem__(self, k, v):
+        self.current()[k] = v
+
+    def __delitem__(self, k):
+        del self.current()[k]
+
+    def __iter__(self):
+        return iter(self.current())
+
+    def __len__(self):
+        return len(self.current())
+
+
+skills = _TenantSkills()
+_states: dict[tuple[str, str], dict] = {}   # (tenant, bot) -> state
 
 
 def state(bot: str) -> dict:
-    if bot not in _states:
-        _states[bot] = _load(DATA / f"agent_{bot}.json", {
+    k = (tenant.current(), bot)
+    if k not in _states:
+        _states[k] = _load(tenant_dir() / f"agent_{bot}.json", {
             "completed": [], "failed": [], "current": None, "order": None,
             "last_thought": "", "chat": [],
         })
-    return _states[bot]
+    return _states[k]
 
 
 def save_state(bot: str):
-    _save(DATA / f"agent_{bot}.json", state(bot))
+    _save(tenant_dir() / f"agent_{bot}.json", state(bot))
 
 
 def agent_cfg(bot: str) -> dict:
@@ -148,7 +196,7 @@ def add_skill(bot: str, task: str, actions: list[dict]):
         skills[name] = {"description": task, "actions": useful, "author": bot,
                         "uses": 1, "created": time.time()}
         log_event(bot, "skill", f"learned new skill '{name}'")
-    _save(SKILLS_FILE, skills)
+    skills.save()
 
 
 def expand_skills(actions: list, depth: int = 0) -> list[dict]:
@@ -399,10 +447,10 @@ async def chat(req: dict) -> dict:
             f"{who} just said to you: \"{message}\"\n"
             'Reply with ONLY JSON: {"reply": "your chat reply", "order": "..."}\n'
             '"order": if they asked you to DO something in the game that you will do, restate it as one '
-            'concrete task including who it is for (e.g. "give singleplayer 3 default:wood", "follow '
-            'singleplayer for 60 seconds", "build a pillar of default:wood next to singleplayer"). '
+            f'concrete task including who it is for, using their exact name (e.g. "give {player} 3 default:wood", '
+            f'"follow {player} for 60 seconds", "build a pillar of default:wood next to {player}"). '
             'If they want you to show them or take them somewhere (e.g. your house), the order is '
-            '"goto <that place> so singleplayer can follow" - you lead, you do not follow them. '
+            f'"goto <that place> so {player} can follow" - you lead, you do not follow them. '
             + order_rule)
     try:
         raw = await llm.chat(cfg["model"], system, user, json_mode=True, max_tokens=500, temperature=0.9)
@@ -423,9 +471,11 @@ async def chat(req: dict) -> dict:
 
 
 def reset():
-    """Forget all progress and skills (used when the demo world is recreated)."""
-    _states.clear()
+    """Forget the current tenant's progress and skills (used when its world is recreated)."""
+    t = tenant.current()
+    for k in [k for k in _states if k[0] == t]:
+        del _states[k]
     skills.clear()
-    events.clear()
-    for f in DATA.glob("*.json"):
+    events_for().clear()
+    for f in tenant_dir().glob("*.json"):
         f.unlink()

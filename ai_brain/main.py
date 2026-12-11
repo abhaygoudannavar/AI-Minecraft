@@ -27,6 +27,7 @@ from fastapi.responses import HTMLResponse  # noqa: E402
 
 import agent  # noqa: E402
 import llm  # noqa: E402
+import tenant  # noqa: E402
 import villagers  # noqa: E402
 from knowledge import AGENTS  # noqa: E402
 
@@ -35,6 +36,16 @@ log = logging.getLogger("brain")
 
 app = FastAPI(title="AI Minecraft brain")
 STARTED = time.time()
+
+
+@app.middleware("http")
+async def set_tenant(request: Request, call_next):
+    """Behind the cloud gateway, keep each API key's world separate (see tenant.py)."""
+    token = tenant.TENANT.set(tenant.clean(request.headers.get("x-lp-tenant")))
+    try:
+        return await call_next(request)
+    finally:
+        tenant.TENANT.reset(token)
 
 
 @app.get("/health")
@@ -87,7 +98,7 @@ async def status():
         "uptime": int(time.time() - STARTED), "llm": llm.stats, "bots": bots,
         "skills": [{"name": k, "author": v.get("author"), "uses": v.get("uses", 0)}
                    for k, v in sorted(agent.skills.items(), key=lambda kv: -kv[1].get("created", 0))],
-        "events": list(agent.events)[-40:][::-1],
+        "events": list(agent.events_for())[-40:][::-1],
     }
 
 
