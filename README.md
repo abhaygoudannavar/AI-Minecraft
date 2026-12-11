@@ -30,6 +30,33 @@ kinds of AI characters to life:
 
 A human can join, walk around, talk to everyone and give orders, or just watch the world run.
 
+## How to play
+
+The AI runs on our server, so there's nothing else to install, and the game is free.
+
+**Windows: everything included**
+
+1. **Get a free key** on the [Living Pixels website](https://display-nine-orcin.vercel.app/#play) ("Get my free key").
+   It looks like `lp_x8Kq...`. Keep it: it's shown only once.
+2. **Download [AI-Minecraft-Windows.zip](https://65-20-76-10.sslip.io/downloads/AI-Minecraft-Windows.zip)** (21 MB) and unzip it anywhere,
+   for example on your Desktop.
+3. **Double-click `Play AI Minecraft`.** The game opens straight into the AI village world.
+4. **Paste your key** in the window that asks for it. It's remembered; type `/aikey` to change it.
+5. **Play.** Press `T` and type `Cody, follow me` or `hi Old Tom`. Type `/village` to go to the village.
+   All the commands are in [Play](#4-play).
+
+**Mac or Linux: add the mod to Luanti**
+
+1. Install [Luanti](https://www.luanti.org/downloads/) 5.x (formerly Minetest) and, in its *Content* tab,
+   install **Minetest Game**.
+2. Download [AI-Minecraft-mod.zip](https://65-20-76-10.sslip.io/downloads/AI-Minecraft-mod.zip) and unzip the `aicraft` folder into Luanti's `mods` folder.
+3. In *Settings*, turn on *Show advanced settings*, search for `http_mods` and enter `aicraft`.
+4. Create a world with Minetest Game, click *Select Mods*, enable `aicraft` and play.
+   Paste your key in the window that opens.
+
+One key gives 200 AI replies a day and also works in [aiVC](https://github.com/abhaygoudannavar/aiVC-engine).
+If the AI players stand still, type `/aikey` and check your key.
+
 ## The one-hour test
 
 We left the three AI players alone on a server for one hour, with no human connected, and
@@ -141,6 +168,9 @@ AI-Minecraft/
 ```
 
 ## Run it on your own machine
+
+Only needed if you want to change the code or run the AI yourself: players can use the
+[downloads above](#how-to-play).
 
 Tested on Ubuntu 24.04 (also inside WSL2 on Windows) with Minetest 5.6 and Python 3.12.
 
